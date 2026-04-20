@@ -1,72 +1,68 @@
 import time
 import numpy as np
-from scipy.signal import butter, lfilter, iirnotch
+from scipy.signal import butter, lfilter, iirnotch, lfilter_zi
 from brainflow.board_shim import BoardShim, BrainFlowInputParams, BoardIds
 from pypot.creatures import PoppyErgoJr
 
 # --- DSP Constants ---
 FS = 200.0  
 NYQ = 0.5 * FS 
+POPPY_MOTORS = 6
 
 poppy = PoppyErgoJr(camera = 'dummy')
 
 def get_emg_envelope(raw_data_chunk):
     """Processes a chunk of raw EMG data and returns the smoothed linear envelope."""
-    # 1. 50 Hz Notch Filter 
-    b_notch, a_notch = iirnotch(50.0 / NYQ, 30.0)
-    notched = lfilter(b_notch, a_notch, raw_data_chunk)
+    # 1. High-pass Filter (10 Hz) to remove DC offset
+    b_high, a_high = butter(4, 10.0 / NYQ, btype='high')
+    highpassed = lfilter(b_high, a_high, raw_data_chunk)
     
-    # 2. Bandpass Filter (15 Hz - 80 Hz)
-    b_band, a_band = butter(4, [15.0 / NYQ, 80.0 / NYQ], btype='band')
+    # 2. 50 Hz Notch Filter
+    b_notch, a_notch = iirnotch(60.0 / NYQ, 30.0)
+    notched = lfilter(b_notch, a_notch, highpassed)
+    
+    # 3. Bandpass Filter (20-80 Hz) to isolate muscle activity
+    b_band, a_band = butter(4, [20.0 / NYQ, 80.0 / NYQ], btype='band')
     bandpassed = lfilter(b_band, a_band, notched)
     
-    # 3. Rectification
+    # 4. Rectification
     rectified = np.abs(bandpassed)
     
-    # 4. Low-pass Filter (2 Hz cutoff)
-    b_low, a_low = butter(4, 2.0 / NYQ, btype='low')
+    # 5. Low-pass Filter (5 Hz cutoff) - faster for real-time control
+    b_low, a_low = butter(4, 5.0 / NYQ, btype='low')
     smoothed_envelope = lfilter(b_low, a_low, rectified)
     
     return smoothed_envelope
 
 def calibrateJoints():
-    poppy.m1.moving_speed = 80
-    poppy.m2.moving_speed = 80
-    poppy.m3.moving_speed = 80
-    poppy.m4.moving_speed = 80
-    poppy.m5.moving_speed = 80
-    poppy.m6.moving_speed = 80
+    for i in range(1, POPPY_MOTORS + 1):
+        time.sleep(0.5)
+        setattr(poppy, f"m{i}", 80)
+    time.sleep(2)
 
 def sleepJoints():
-    poppy.m1.compliant = True
-    poppy.m2.compliant = True
-    poppy.m3.compliant = True
-    poppy.m4.compliant = True
-    poppy.m5.compliant = True
-    poppy.m6.compliant = True
+    for i in range(1, POPPY_MOTORS + 1):
+        time.sleep(0.5)
+        setattr(poppy, f"m{i}", 0)
     time.sleep(1)
+    
 
 def wakeUpJoints():
-    poppy.m1.compliant = False
-    poppy.m2.compliant = False
-    poppy.m3.compliant = False
-    poppy.m4.compliant = False
-    poppy.m5.compliant = False
-    poppy.m6.compliant = False
+    for i in range(1, POPPY_MOTORS + 1):
+        time.sleep(0.5)
+        setattr(poppy, f"m{i}", False)
     time.sleep(1)
 
 def startingPosition():
-    poppy.m1.goal_position = 0
-    time.sleep(0.5)
-    poppy.m2.goal_position = 0
-    time.sleep(0.5)
+    for i in range(1, POPPY_MOTORS + 1):
+        time.sleep(0.5)
+        setattr(poppy, f"m{i}", 0)
+    time.sleep(1)
+
+def resetPosition():
     poppy.m3.goal_position = 0
     time.sleep(0.5)
     poppy.m4.goal_position = 0
-    time.sleep(0.5)
-    poppy.m5.goal_position = 0
-    time.sleep(0.5)
-    poppy.m6.goal_position = 0
     time.sleep(0.5)
 
 def moveLeft():
@@ -134,23 +130,20 @@ def main():
             
             # Print the values formatted to 2 decimal places
             print(f"CH1: {strengths[0]:6.2f} | CH2: {strengths[1]:6.2f} | CH3: {strengths[2]:6.2f} | CH4: {strengths[3]:6.2f}")
-            
+            '''
+            Threshold for movement is hardcoded at 100 for simlicity, but in a real application it would be best to calibrate this 
+            threshold for each user. 
+            '''
             if strengths[0] > 100:
                 moveUp()
-            else:
-                poppy.m3.goal_position = 0
-            if strengths[1] > 100:
+            elif strengths[1] > 100:
                 moveDown()
-            else:
-                poppy.m3.goal_position = 0
-            if strengths[2] > 100:
+            elif strengths[2] > 100:
                 moveLeft()
-            else:
-                poppy.m4.goal_position = 0
-            if strengths[3] > 100:
+            elif strengths[3] > 100:
                 moveRight()
             else:
-                poppy.m4.goal_position = 0
+                resetPosition()
 
             # Loop roughly 5 times a second
             time.sleep(0.2) 

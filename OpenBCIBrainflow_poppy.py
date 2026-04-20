@@ -1,62 +1,57 @@
 import time
 import numpy as np
-from scipy.signal import butter, lfilter, iirnotch, lfilter_zi
+from scipy.signal import butter, lfilter, iirnotch
 from brainflow.board_shim import BoardShim, BrainFlowInputParams, BoardIds
 from pypot.creatures import PoppyErgoJr
 
 # --- DSP Constants ---
 FS = 200.0  
-NYQ = 0.5 * FS 
-POPPY_MOTORS = 6
+NYQ = 0.5 * FS
+
+# 1. High-pass Filter (10 Hz) to remove DC offset
+b_high, a_high = butter(4, 10.0 / NYQ, btype='high')
+# 2. 50 Hz Notch Filter
+b_notch, a_notch = iirnotch(50.0 / NYQ, 30.0)
+# 3. Bandpass Filter (20-80 Hz) to isolate muscle activity
+b_band, a_band = butter(4, [20.0 / NYQ, 80.0 / NYQ], btype='band')
+# 4. Low-pass Filter (5 Hz cutoff) - faster for real-time control
+b_low, a_low = butter(4, 5.0 / NYQ, btype='low')
 
 poppy = PoppyErgoJr(camera = 'dummy')
 
 def get_emg_envelope(raw_data_chunk):
     """Processes a chunk of raw EMG data and returns the smoothed linear envelope."""
-    # 1. High-pass Filter (10 Hz) to remove DC offset
-    b_high, a_high = butter(4, 10.0 / NYQ, btype='high')
     highpassed = lfilter(b_high, a_high, raw_data_chunk)
-    
-    # 2. 50 Hz Notch Filter
-    b_notch, a_notch = iirnotch(60.0 / NYQ, 30.0)
     notched = lfilter(b_notch, a_notch, highpassed)
-    
-    # 3. Bandpass Filter (20-80 Hz) to isolate muscle activity
-    b_band, a_band = butter(4, [20.0 / NYQ, 80.0 / NYQ], btype='band')
     bandpassed = lfilter(b_band, a_band, notched)
-    
-    # 4. Rectification
     rectified = np.abs(bandpassed)
-    
-    # 5. Low-pass Filter (5 Hz cutoff) - faster for real-time control
-    b_low, a_low = butter(4, 5.0 / NYQ, btype='low')
     smoothed_envelope = lfilter(b_low, a_low, rectified)
     
     return smoothed_envelope
 
 def calibrateJoints():
-    for i in range(1, POPPY_MOTORS + 1):
+    for m in poppy.motors:
         time.sleep(0.5)
-        setattr(poppy, f"m{i}", 80)
+        m.moving_speed = 80
     time.sleep(2)
 
 def sleepJoints():
-    for i in range(1, POPPY_MOTORS + 1):
+    for m in poppy.motors:
         time.sleep(0.5)
-        setattr(poppy, f"m{i}", 0)
+        m.compliant = True
     time.sleep(1)
     
 
 def wakeUpJoints():
-    for i in range(1, POPPY_MOTORS + 1):
+    for m in poppy.motors:
         time.sleep(0.5)
-        setattr(poppy, f"m{i}", False)
+        m.compliant = False
     time.sleep(1)
 
 def startingPosition():
-    for i in range(1, POPPY_MOTORS + 1):
+    for m in poppy.motors:
         time.sleep(0.5)
-        setattr(poppy, f"m{i}", 0)
+        m.goal_position = 0
     time.sleep(1)
 
 def resetPosition():
@@ -125,7 +120,7 @@ def main():
                 
                 # Take the average of the very last 10 samples of the envelope 
                 # This gives us a highly stable, current "strength" metric
-                current_strength = np.mean(envelope[-10:])
+                current_strength = np.sqrt(np.mean(envelope[-50:]**2))
                 strengths.append(current_strength)
             
             # Print the values formatted to 2 decimal places

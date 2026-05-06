@@ -30,12 +30,14 @@ def get_emg_envelope(raw_data_chunk):
     return smoothed_envelope
 
 def calibrateJoints():
+    '''Set all joints to a moderate speed for smooth movement'''
     for m in poppy.motors:
         time.sleep(0.5)
         m.moving_speed = 80
     time.sleep(2)
 
 def sleepJoints():
+    '''Make all joints compliant so they do not overheat while idle'''
     for m in poppy.motors:
         time.sleep(0.5)
         m.compliant = True
@@ -43,12 +45,14 @@ def sleepJoints():
     
 
 def wakeUpJoints():
+    '''Make all joints not compliant so they can be controlled'''
     for m in poppy.motors:
         time.sleep(0.5)
         m.compliant = False
     time.sleep(1)
 
 def startingPosition():
+    """Move all joints to the starting position (0 degrees)"""
     for m in poppy.motors:
         time.sleep(0.5)
         m.goal_position = 0

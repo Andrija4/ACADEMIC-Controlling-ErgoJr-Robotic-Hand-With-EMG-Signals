@@ -5,7 +5,7 @@ from brainflow.board_shim import BoardShim, BrainFlowInputParams, BoardIds
 from pypot.creatures import PoppyErgoJr
 
 # --- DSP Constants ---
-FS = 200.0  
+FS = 200.0
 NYQ = 0.5 * FS
 
 # 1. High-pass Filter (10 Hz) to remove DC offset
